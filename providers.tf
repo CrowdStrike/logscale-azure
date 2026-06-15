@@ -1,7 +1,7 @@
 
 provider "azurerm" {
-  subscription_id     = var.azure_subscription_id
-  environment         = var.azure_environment
+  subscription_id = var.azure_subscription_id
+  environment     = var.azure_environment
   features {
     key_vault {
       purge_soft_delete_on_destroy    = true
@@ -10,15 +10,21 @@ provider "azurerm" {
   }
 }
 
-# Kubernetes provider for logscale-kubernetes module
-# Uses kubeconfig approach for simplicity and consistency with logscale-kubernetes
+# Kubernetes provider - uses inline credentials from AKS module outputs
+# No kubeconfig file is written to disk; credentials stay in Terraform memory only
 provider "kubernetes" {
-  config_path = "~/.kube/config"
+  host                   = module.azure-kubernetes.k8s_cluster_endpoint
+  client_certificate     = base64decode(module.azure-kubernetes.client_certificate)
+  client_key             = base64decode(module.azure-kubernetes.client_key)
+  cluster_ca_certificate = base64decode(module.azure-kubernetes.cluster_ca_certificate)
 }
 
-# Helm provider for logscale-kubernetes module
+# Helm provider - uses inline credentials from AKS module outputs
 provider "helm" {
   kubernetes {
-    config_path = "~/.kube/config"
+    host                   = module.azure-kubernetes.k8s_cluster_endpoint
+    client_certificate     = base64decode(module.azure-kubernetes.client_certificate)
+    client_key             = base64decode(module.azure-kubernetes.client_key)
+    cluster_ca_certificate = base64decode(module.azure-kubernetes.cluster_ca_certificate)
   }
 }
