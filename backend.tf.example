@@ -1,0 +1,148 @@
+# =============================================================================
+# Terraform Backend Configuration Example for Azure
+# =============================================================================
+# Copy this file to backend.tf and update the values for your environment.
+#
+# This configuration uses Azure Blob Storage to store Terraform state
+# and provides state locking functionality via blob leases.
+# =============================================================================
+
+# =============================================================================
+# PREREQUISITES
+# =============================================================================
+# Before using this backend, create the required Azure resources:
+#
+# 1. Create a Resource Group for Terraform state:
+#    az group create --name terraform-state-rg --location centralus
+#
+# 2. Create a Storage Account (must be globally unique):
+#    az storage account create \
+#      --name <unique_storage_account_name> \
+#      --resource-group terraform-state-rg \
+#      --location centralus \
+#      --sku Standard_LRS \
+#      --encryption-services blob \
+#      --allow-blob-public-access false \
+#      --min-tls-version TLS1_2
+#
+# 3. Create a Blob Container:
+#    az storage container create \
+#      --name tfstate \
+#      --account-name <storage_account_name>
+#
+# 4. (Optional) Enable versioning for state recovery:
+#    az storage account blob-service-properties update \
+#      --account-name <storage_account_name> \
+#      --resource-group terraform-state-rg \
+#      --enable-versioning true
+#
+# 5. (Optional) Enable soft delete for state recovery:
+#    az storage account blob-service-properties update \
+#      --account-name <storage_account_name> \
+#      --resource-group terraform-state-rg \
+#      --enable-delete-retention true \
+#      --delete-retention-days 30
+#
+# =============================================================================
+# AUTHENTICATION OPTIONS
+# =============================================================================
+# The Azure backend supports multiple authentication methods:
+#
+# Option 1: Azure CLI (recommended for development)
+#   - Run: az login
+#   - No additional configuration needed
+#
+# Option 2: Service Principal with Client Secret
+#   export ARM_CLIENT_ID="<client_id>"
+#   export ARM_CLIENT_SECRET="<client_secret>"
+#   export ARM_TENANT_ID="<tenant_id>"
+#   export ARM_SUBSCRIPTION_ID="<subscription_id>"
+#
+# Option 3: Managed Identity (recommended for CI/CD)
+#   export ARM_USE_MSI=true
+#   export ARM_SUBSCRIPTION_ID="<subscription_id>"
+#
+# Option 4: Azure AD Authentication (use_azuread_auth = true)
+#   Requires: Storage Blob Data Owner role on the storage account
+#
+# =============================================================================
+# WORKSPACE USAGE
+# =============================================================================
+# Terraform workspaces are used to manage multiple environments (primary/secondary)
+# with isolated state files:
+#
+# Create workspaces:
+#   terraform workspace new primary
+#   terraform workspace new secondary
+#
+# Select workspace:
+#   terraform workspace select primary
+#
+# List workspaces:
+#   terraform workspace list
+#
+# Workspace-specific state files are automatically created:
+#   default workspace:   logscale-azure.tfstate
+#   primary workspace:   env:/primary/logscale-azure.tfstate
+#   secondary workspace: env:/secondary/logscale-azure.tfstate
+#
+# =============================================================================
+# DR DEPLOYMENT ORDER
+# =============================================================================
+# 1. Deploy PRIMARY first:
+#    terraform workspace new primary
+#    terraform workspace select primary
+#    terraform plan -var-file=primary-centralus.tfvars
+#    terraform apply -var-file=primary-centralus.tfvars
+#
+# 2. Deploy SECONDARY cluster:
+#    terraform workspace new secondary
+#    terraform workspace select secondary
+#    terraform plan -var-file=secondary-eastus.tfvars
+#    terraform apply -var-file=secondary-eastus.tfvars
+#
+# 3. Re-run PRIMARY to configure Traffic Manager with both endpoints:
+#    terraform workspace select primary
+#    terraform plan -var-file=primary-centralus.tfvars
+#    terraform apply -var-file=primary-centralus.tfvars
+#
+# =============================================================================
+
+terraform {
+  backend "azurerm" {
+    # Resource Group containing the storage account
+    # REQUIRED: Update this to your resource group name
+    resource_group_name = "terraform-state-rg"
+
+    # Storage Account name (must be globally unique, 3-24 chars, lowercase alphanumeric only)
+    # REQUIRED: Update this to your storage account name
+    storage_account_name = "tfstatelogscaleazure"
+
+    # Container name for state files
+    # REQUIRED: Update this if using a different container name
+    container_name = "tfstate"
+
+    # State file key - workspaces will be prefixed automatically as env:/{workspace}/
+    key = "logscale-azure.tfstate"
+
+    # ==========================================================================
+    # OPTIONAL SETTINGS
+    # ==========================================================================
+
+    # Use Azure AD authentication instead of storage account access keys
+    # Requires: Storage Blob Data Owner role on the storage account
+    # use_azuread_auth = true
+
+    # Use Managed Identity for authentication (for CI/CD pipelines)
+    # use_msi = true
+
+    # Specify subscription ID (if different from default)
+    # subscription_id = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+
+    # Specify tenant ID (if using service principal)
+    # tenant_id = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+
+    # Enable snapshot for state backup before modifications
+    # snapshot = true
+  }
+}
